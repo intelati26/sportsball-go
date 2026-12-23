@@ -1137,15 +1137,14 @@ function StatusBar({ entries, now, show }) {
       </div>
     ) : null;
   }
-  const names = failing.map((e) => e.name);
-  const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : '');
+  const limited = failing.some((e) => /\(429\)/.test(e.error));
   const nextAt = Math.min(...failing.map((e) => e.retryAt || Infinity));
-  const failLast = Math.max(0, ...failing.map((e) => e.updatedAt || 0)); // when the failing feeds last had good data
+  const names = failing.map((e) => e.name);
+  const who = names.length === 1 ? names[0] : `${names.length} feeds`;
+  const line = `${limited ? '⏳ API limit hit' : `⚠ ${who} not loading (${failing[0].error})`} — ${limited ? 'pausing, ' : ''}retrying${Number.isFinite(nextAt) ? ` in ${retryLabel(nextAt - now)}` : ''}${limited && names.length === 1 ? ` · ${who}` : ''}`;
   return (
-    <div className="sb-status" style={styles.statusWarn} role="status" aria-live="polite">
-      ⚠ Couldn't load {shown}: {failing[0].error}.
-      {Number.isFinite(nextAt) ? ` Retrying in ${retryLabel(nextAt - now)}.` : ''}
-      {failLast ? ` Showing their scores from ${agoLabel(now - failLast)}.` : ''}
+    <div className="sb-status" style={styles.statusWarn} role="status" aria-live="polite" title={`${line}. Affected: ${names.join(', ')}`}>
+      {line}
     </div>
   );
 }
@@ -2012,7 +2011,7 @@ const styles = {
   situationBox: { backgroundColor: '#0f172a', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', color: '#cbd5e1', textAlign: 'center' },
   statusOk: { color: '#64748b', fontSize: '12px', marginBottom: '-18px' },
   statusDot: { color: '#22c55e', fontSize: '10px' },
-  statusWarn: { backgroundColor: '#422006', color: '#fcd34d', border: '1px solid #92400e', borderRadius: '8px', padding: '8px 12px', fontSize: '13px' },
+  statusWarn: { backgroundColor: '#422006', color: '#fcd34d', border: '1px solid #92400e', borderRadius: '8px', padding: '6px 12px', fontSize: '13px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
   nextUp: { display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' },
   nuLabel: { flex: '0 0 auto', color: '#94a3b8', fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' },
   nuChip: { flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', backgroundColor: '#1e293b', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '10px', padding: '6px 10px', cursor: 'pointer', fontSize: '13px', textAlign: 'left' },
