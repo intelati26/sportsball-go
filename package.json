@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "android:sync": "vite build && cap sync android",
     "android:open": "cap open android",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "react": "^18.3.1",

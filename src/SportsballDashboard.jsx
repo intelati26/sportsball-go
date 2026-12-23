@@ -5,6 +5,7 @@ import { OFFICIAL_SOURCES, fetchNascarLive, dataPrefs } from './officialApis.js'
 import SettingsPanel from './Settings.jsx';
 import { useSettings, useCollapsed } from './settings.js';
 import { RANGES, sortGames, orderSections, isToday } from './sorting.js';
+import { extractBroadcasts, isPrimetime, matchesQuery, broadcastLabel } from './broadcast.js';
 
 /**
  * SPORTSBALL DASHBOARD v2
@@ -103,6 +104,7 @@ export function useFootballScoreboard(league = 'nfl', pollIntervalMs = 5000, dat
           return {
             id: evt.id,
             start: evt.date,
+            broadcasts: extractBroadcasts(competition),
             sport: 'Football',
             league: league.toUpperCase(),
             leagueSlug: league,
@@ -469,6 +471,7 @@ async function fetchEspnTeamGames(feed, date) {
       id: evt.id,
       source: 'espn',
       start: evt.date,
+      broadcasts: extractBroadcasts(comp),
       sportSlug: feed.sport,
       leagueSlug: feed.league,
       regPeriods: feed.regPeriods,
@@ -1123,6 +1126,21 @@ export function FootballCard({ game, favorites = [], onToggleFavorite }) {
         </span>
       </div>
 
+      {(game.broadcasts?.length > 0 || isPrimetime(game)) && (
+        <div style={styles.watchRow} title="Where to watch">
+          {isPrimetime(game) && <span style={styles.primeBadge}>🌙 Prime time</span>}
+          {game.broadcasts?.length > 0 && (
+            <span style={styles.watchText}>
+              📺 {game.broadcasts.map((b, i) => (
+                <span key={b.name} style={b.national ? styles.watchNational : styles.watchLocal}>
+                  {i > 0 ? ' · ' : ''}{b.stream ? '▶ ' : ''}{b.name}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
+
       <div style={styles.matchupRow}>
         <div style={styles.teamCol}>
           {away?.logo ? <img src={away.logo} alt={away.code} style={styles.logo} /> : <div style={styles.logoPlaceholder}>{away?.code?.[0]}</div>}
@@ -1226,7 +1244,15 @@ export default function SportsballDashboard() {
   const { sportSort, gameSort, range } = settings;
   // Week overview is the default view; today-only narrows to today's games (and anything live).
   const todayOnly = range === 'today' && !isHistory;
-  const inRange = (list) => (todayOnly ? list.filter((g) => isToday(g)) : list);
+  // Search (teams, networks, "prime"...) and the prime-time filter narrow every sport at once.
+  const [query, setQuery] = useState('');
+  const [primeOnly, setPrimeOnly] = useState(false);
+  const searching = query.trim() !== '' || primeOnly;
+  const passesSearch = (x) => matchesQuery(x, query) && (!primeOnly || isPrimetime(x));
+  const inRange = (list) => {
+    const ranged = todayOnly ? list.filter((g) => isToday(g)) : list;
+    return searching ? ranged.filter(passesSearch) : ranged;
+  };
   const isFav = (g) => isFavoriteGame(g, favorites);
   const sortList = (list) => sortGames(list, gameSort, isFav);
   const gameItems = (list) => list.map((g) => ({ status: g.status, pinned: isFav(g) }));
@@ -1259,7 +1285,17 @@ export default function SportsballDashboard() {
   const fold = useCollapsed();
   const activeOnly = settings.activeOnly && !isHistory; // nothing is live on a past date
   const liveCount = (id) => (sectionItems[id] || []).filter((x) => x.status === 'LIVE').length;
-  const showSection = (id) => activePlugins.includes(id) && (!activeOnly || liveCount(id) > 0);
+  const rawLists = {
+    nfl: nflGames,
+    cfb: cfbGames,
+    ...Object.fromEntries(Object.keys(TEAM_FEEDS).map((id) => [id, teamFeeds[id].games])),
+    ...Object.fromEntries(Object.keys(NASCAR_SERIES).map((id) => [id, nascarFeeds[id].races])),
+    ...Object.fromEntries(Object.keys(GOLF_TOURS).map((id) => [id, golfFeeds[id].events])),
+  };
+  // While searching, sports with no match drop out of the page and the skip bar.
+  const hasMatch = (id) => !searching || (rawLists[id] || []).some(passesSearch);
+  const showSection = (id) =>
+    activePlugins.includes(id) && (!activeOnly || liveCount(id) > 0) && hasMatch(id);
   const onlyLive = (list, statusOf = (x) => x.status) => {
     const ranged = inRange(list);
     return activeOnly ? ranged.filter((x) => statusOf(x) === 'LIVE') : ranged;
@@ -1385,6 +1421,22 @@ export default function SportsballDashboard() {
       </header>
 
       <div style={styles.sortBar}>
+        <input
+          type="search"
+          style={styles.searchInput}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search teams, networks (NBC, Prime), live…"
+          aria-label="Search games"
+        />
+        <button
+          style={{ ...styles.sortSelect, cursor: 'pointer', backgroundColor: primeOnly ? '#5b21b6' : '#1e293b' }}
+          onClick={() => setPrimeOnly((v) => !v)}
+          aria-pressed={primeOnly}
+          title="Only games that kick off at 7 pm Eastern or later on a national network"
+        >
+          🌙 Prime time
+        </button>
         <div style={styles.segment} role="group" aria-label="View">
           {RANGES.map((o) => (
             <button
@@ -1573,6 +1625,12 @@ const styles = {
   driverRow: { display: 'flex', gap: '10px' },
   headlineTag: { width: '56px', color: '#94a3b8', fontWeight: 'bold', fontSize: '12px', textTransform: 'uppercase' },
   driverPos: { width: '22px', color: '#94a3b8', fontWeight: 'bold', textAlign: 'right' },
+  watchRow: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', fontSize: '12px' },
+  primeBadge: { backgroundColor: '#5b21b6', color: '#fff', fontSize: '10px', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px' },
+  watchText: { color: '#94a3b8' },
+  watchNational: { color: '#e2e8f0', fontWeight: '600' },
+  watchLocal: { color: '#94a3b8' },
+  searchInput: { backgroundColor: '#1e293b', color: '#f8fafc', border: '1px solid #334155', borderRadius: '8px', padding: '8px 10px', minWidth: '220px', flex: '1 1 220px', maxWidth: '360px' },
   starBtn: { background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px', padding: 0, lineHeight: 1 },
   boxBtn: { backgroundColor: '#334155', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '12px' },
   boxScore: { display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '12px' },
