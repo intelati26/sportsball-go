@@ -6,6 +6,7 @@ import SettingsPanel from './Settings.jsx';
 import { useSettings, useCollapsed } from './settings.js';
 import { RANGES, sortGames, orderSections, isToday } from './sorting.js';
 import { extractBroadcasts, isPrimetime, matchesQuery, broadcastLabel } from './broadcast.js';
+import { RANK_MODES, passesRankMode, rankLabel, onNetwork, networkChips, readFilters, anyFilter, FILTERS_KEY } from './filters.js';
 
 /**
  * SPORTSBALL DASHBOARD v2
@@ -134,6 +135,7 @@ export function useFootballScoreboard(league = 'nfl', pollIntervalMs = 5000, dat
                 inRedZone: situation.isRedZone || false,
                 teams: {
                   away: {
+                    rank: awayTeam.curatedRank?.current,
                     code: awayTeam.team?.abbreviation || 'AWAY',
                     name: awayTeam.team?.displayName || 'Away',
                     logo: awayTeam.team?.logo,
@@ -141,6 +143,7 @@ export function useFootballScoreboard(league = 'nfl', pollIntervalMs = 5000, dat
                     linescores: (awayTeam.linescores || []).map((l) => l.displayValue ?? l.value),
                   },
                   home: {
+                    rank: homeTeam.curatedRank?.current,
                     code: homeTeam.team?.abbreviation || 'HOME',
                     name: homeTeam.team?.displayName || 'Home',
                     logo: homeTeam.team?.logo,
@@ -457,6 +460,7 @@ async function fetchEspnTeamGames(feed, date) {
     const side = (ha) => {
       const c = competitors.find((x) => x.homeAway === ha) || {};
       return {
+        rank: c.curatedRank?.current,
         code: c.team?.abbreviation || ha.toUpperCase(),
         name: c.team?.displayName || ha,
         logo: c.team?.logo,
@@ -1145,13 +1149,13 @@ export function FootballCard({ game, favorites = [], onToggleFavorite }) {
         <div style={styles.teamCol}>
           {away?.logo ? <img src={away.logo} alt={away.code} style={styles.logo} /> : <div style={styles.logoPlaceholder}>{away?.code?.[0]}</div>}
           {star(away)}
-          <span style={styles.teamName}>{away?.name}</span>
+          <span style={styles.teamName}>{rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}{away?.name}</span>
           <span style={styles.teamScore}>{away?.score}</span>
         </div>
         <div style={styles.vsCol}>VS</div>
         <div style={styles.teamCol}>
           <span style={styles.teamScore}>{home?.score}</span>
-          <span style={styles.teamName}>{home?.name}</span>
+          <span style={styles.teamName}>{rankLabel(home) && <span style={styles.rankTag}>{rankLabel(home)}</span>}{home?.name}</span>
           {star(home)}
           {home?.logo ? <img src={home.logo} alt={home.code} style={styles.logo} /> : <div style={styles.logoPlaceholder}>{home?.code?.[0]}</div>}
         </div>
@@ -1245,10 +1249,33 @@ export default function SportsballDashboard() {
   // Week overview is the default view; today-only narrows to today's games (and anything live).
   const todayOnly = range === 'today' && !isHistory;
   // Search (teams, networks, "prime"...) and the prime-time filter narrow every sport at once.
-  const [query, setQuery] = useState('');
-  const [primeOnly, setPrimeOnly] = useState(false);
-  const searching = query.trim() !== '' || primeOnly;
-  const passesSearch = (x) => matchesQuery(x, query) && (!primeOnly || isPrimetime(x));
+  const [filters, setFilters] = useState(() => {
+    try {
+      return readFilters(localStorage);
+    } catch {
+      return readFilters({ getItem: () => null });
+    }
+  });
+  const setFilter = (patch) =>
+    setFilters((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(FILTERS_KEY, JSON.stringify(next));
+      } catch {
+        /* not remembered */
+      }
+      return next;
+    });
+  const { query, primeOnly, mineOnly, rank: rankMode, network } = filters;
+  const searching = anyFilter(filters);
+  const pinnedItem = (x) =>
+    x.drivers ? raceHasPinnedDriver(x, favorites) : x.players ? eventHasPinnedPlayer(x, favorites) : isFavoriteGame(x, favorites);
+  const passesSearch = (x) =>
+    matchesQuery(x, query) &&
+    (!primeOnly || isPrimetime(x)) &&
+    (!mineOnly || pinnedItem(x)) &&
+    passesRankMode(x, rankMode === 'off' ? 'off' : x.drivers || x.players ? 'both' : rankMode) &&
+    onNetwork(x, network);
   const inRange = (list) => {
     const ranged = todayOnly ? list.filter((g) => isToday(g)) : list;
     return searching ? ranged.filter(passesSearch) : ranged;
@@ -1296,6 +1323,23 @@ export default function SportsballDashboard() {
   const hasMatch = (id) => !searching || (rawLists[id] || []).some(passesSearch);
   const showSection = (id) =>
     activePlugins.includes(id) && (!activeOnly || liveCount(id) > 0) && hasMatch(id);
+  // Network chips come from the games on screen; the count is everything the filters leave.
+  const chips = networkChips(allActiveGames);
+  const matchTotal = sectionIds.reduce((n, id) => n + (rawLists[id] || []).filter(passesSearch).length, 0);
+
+  // Press "/" anywhere (outside a text box) to jump to the search box.
+  const searchRef = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const onlyLive = (list, statusOf = (x) => x.status) => {
     const ranged = inRange(list);
     return activeOnly ? ranged.filter((x) => statusOf(x) === 'LIVE') : ranged;
@@ -1422,21 +1466,43 @@ export default function SportsballDashboard() {
 
       <div style={styles.sortBar}>
         <input
+          ref={searchRef}
           type="search"
           style={styles.searchInput}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search teams, networks (NBC, Prime), live…"
+          onChange={(e) => setFilter({ query: e.target.value })}
+          placeholder="Search teams, networks (NBC, Prime), ranked…  ( / )"
           aria-label="Search games"
         />
         <button
+          style={{ ...styles.sortSelect, cursor: 'pointer', backgroundColor: mineOnly ? '#b7791f' : '#1e293b' }}
+          onClick={() => setFilter({ mineOnly: !mineOnly })}
+          aria-pressed={mineOnly}
+          title="Only games with a pinned team, driver or golfer"
+        >
+          ⭐ My teams
+        </button>
+        <button
           style={{ ...styles.sortSelect, cursor: 'pointer', backgroundColor: primeOnly ? '#5b21b6' : '#1e293b' }}
-          onClick={() => setPrimeOnly((v) => !v)}
+          onClick={() => setFilter({ primeOnly: !primeOnly })}
           aria-pressed={primeOnly}
           title="Only games that kick off at 7 pm Eastern or later on a national network"
         >
           🌙 Prime time
         </button>
+        <button
+          style={{ ...styles.sortSelect, cursor: 'pointer', backgroundColor: rankMode !== 'off' ? '#1d4ed8' : '#1e293b' }}
+          onClick={() => setFilter({ rank: RANK_MODES[(RANK_MODES.findIndex((m) => m.id === rankMode) + 1) % RANK_MODES.length].id })}
+          aria-pressed={rankMode !== 'off'}
+          title="Tap to cycle: off, any Top 25 team, Top 25 vs Top 25"
+        >
+          {RANK_MODES.find((m) => m.id === rankMode)?.label}
+        </button>
+        {searching && (
+          <button style={{ ...styles.sortSelect, cursor: 'pointer' }} onClick={() => setFilter({ query: '', primeOnly: false, mineOnly: false, rank: 'off', network: '' })}>
+            ✕ Clear
+          </button>
+        )}
         <div style={styles.segment} role="group" aria-label="View">
           {RANGES.map((o) => (
             <button
@@ -1466,6 +1532,26 @@ export default function SportsballDashboard() {
           {fold.collapsed.length < sectionOrder.length ? '▸ Collapse all' : '▾ Expand all'}
         </button>
       </div>
+
+      {(chips.length > 0 || searching) && (
+        <div style={styles.chipBar} aria-label="Filter by network">
+          {chips.map((c) => (
+            <button
+              key={c.name}
+              style={{ ...styles.skipBtn, ...(network === c.name ? styles.chipOn : {}) }}
+              onClick={() => setFilter({ network: network === c.name ? '' : c.name })}
+              aria-pressed={network === c.name}
+            >
+              📺 {c.name} <span style={styles.chipCount}>{c.count}</span>
+            </button>
+          ))}
+          {searching && (
+            <span style={styles.matchCount} aria-live="polite">
+              {matchTotal} {matchTotal === 1 ? 'match' : 'matches'}
+            </span>
+          )}
+        </div>
+      )}
 
       <nav style={styles.skipNav} aria-label="Skip to a widget">
         <button style={styles.skipBtn} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
@@ -1631,6 +1717,11 @@ const styles = {
   watchNational: { color: '#e2e8f0', fontWeight: '600' },
   watchLocal: { color: '#94a3b8' },
   searchInput: { backgroundColor: '#1e293b', color: '#f8fafc', border: '1px solid #334155', borderRadius: '8px', padding: '8px 10px', minWidth: '220px', flex: '1 1 220px', maxWidth: '360px' },
+  rankTag: { color: '#facc15', fontWeight: '800', fontSize: '12px', marginRight: '4px' },
+  chipBar: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '8px 32px', borderBottom: '1px solid #1e293b' },
+  chipOn: { backgroundColor: '#1d4ed8', borderColor: '#3b82f6', color: '#fff' },
+  chipCount: { color: '#64748b', marginLeft: '2px' },
+  matchCount: { marginLeft: 'auto', color: '#94a3b8', fontSize: '12px', fontWeight: '600' },
   starBtn: { background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px', padding: 0, lineHeight: 1 },
   boxBtn: { backgroundColor: '#334155', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '12px' },
   boxScore: { display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '12px' },

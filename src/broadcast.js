@@ -79,6 +79,12 @@ export function searchText(item) {
   if (item?.status === 'PREGAME') words.push('upcoming');
   if (isPrimetime(item)) words.push('prime', 'primetime', 'prime time');
   if ((item?.broadcasts || []).some((b) => b.national)) words.push('national');
+  // Ranked college teams: "ranked", "top 25", or a rank like "#5".
+  const t2 = item?.teams || item?.details?.football?.teams || {};
+  [t2.away, t2.home].forEach((tm) => {
+    const r = Number(tm?.rank);
+    if (r >= 1 && r <= 25) words.push('ranked', 'top25', 'top 25', `#${r}`);
+  });
   return words.filter(Boolean).join(' ').toLowerCase();
 }
 
