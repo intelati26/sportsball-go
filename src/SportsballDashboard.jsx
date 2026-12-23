@@ -341,7 +341,7 @@ export function NascarCard({ race, seriesId = 'nascar', favorites = [], onToggle
   const winner = race.phase === 'RESULT' ? race.drivers.find((d) => d.winner) || race.drivers[0] : null;
 
   return (
-    <div style={{ ...styles.card, borderColor: pinnedDrivers.length ? '#facc15' : '#334155' }}>
+    <div className="sb-card" style={{ ...styles.card, borderColor: pinnedDrivers.length ? '#facc15' : '#334155' }}>
       <div style={styles.cardHeader}>
         <span style={styles.leagueTag}>{series.short}{label ? ` · ${label.toUpperCase()}` : ''}</span>
         <span style={{ ...styles.statusTag, backgroundColor: color }}>
@@ -670,7 +670,7 @@ export function GolfCard({ event, tourId = 'pga', favorites = [], onToggleFavori
   );
 
   return (
-    <div style={{ ...styles.card, borderColor: pinned.length ? '#facc15' : '#334155' }}>
+    <div className="sb-card" style={{ ...styles.card, borderColor: pinned.length ? '#facc15' : '#334155' }}>
       <div style={styles.cardHeader}>
         <span style={styles.leagueTag}>{tour.short}</span>
         <span style={{ ...styles.statusTag, backgroundColor: isLive ? '#e53e3e' : event.status === 'FINAL' ? '#2f855a' : '#4a5568' }}>
@@ -1114,7 +1114,7 @@ export function FootballCard({ game, favorites = [], onToggleFavorite }) {
   };
 
   return (
-    <div style={{
+    <div className="sb-card" style={{
       ...styles.card,
       borderColor: fb.inRedZone ? '#f56565' : pinned ? '#facc15' : '#2d3748',
       boxShadow: fb.inRedZone ? '0 0 12px rgba(245, 101, 101, 0.4)' : 'none'
@@ -1145,19 +1145,19 @@ export function FootballCard({ game, favorites = [], onToggleFavorite }) {
         </div>
       )}
 
-      <div style={styles.matchupRow}>
-        <div style={styles.teamCol}>
-          {away?.logo ? <img src={away.logo} alt={away.code} style={styles.logo} /> : <div style={styles.logoPlaceholder}>{away?.code?.[0]}</div>}
+      <div className="sb-matchup" style={styles.matchupRow}>
+        <div className="sb-teamcol" style={styles.teamCol}>
+          {away?.logo ? <img src={away.logo} alt={away.code} className="sb-logo" style={styles.logo} /> : <div className="sb-logo" style={styles.logoPlaceholder}>{away?.code?.[0]}</div>}
           {star(away)}
-          <span style={styles.teamName}>{rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}{away?.name}</span>
-          <span style={styles.teamScore}>{away?.score}</span>
+          <span className="sb-teamname" style={styles.teamName}>{rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}{away?.name}</span>
+          <span className="sb-score" style={styles.teamScore}>{away?.score}</span>
         </div>
-        <div style={styles.vsCol}>VS</div>
-        <div style={styles.teamCol}>
-          <span style={styles.teamScore}>{home?.score}</span>
-          <span style={styles.teamName}>{rankLabel(home) && <span style={styles.rankTag}>{rankLabel(home)}</span>}{home?.name}</span>
+        <div className="sb-vs" style={styles.vsCol}>VS</div>
+        <div className="sb-teamcol" style={styles.teamCol}>
+          <span className="sb-score" style={styles.teamScore}>{home?.score}</span>
+          <span className="sb-teamname" style={styles.teamName}>{rankLabel(home) && <span style={styles.rankTag}>{rankLabel(home)}</span>}{home?.name}</span>
           {star(home)}
-          {home?.logo ? <img src={home.logo} alt={home.code} style={styles.logo} /> : <div style={styles.logoPlaceholder}>{home?.code?.[0]}</div>}
+          {home?.logo ? <img src={home.logo} alt={home.code} className="sb-logo" style={styles.logo} /> : <div className="sb-logo" style={styles.logoPlaceholder}>{home?.code?.[0]}</div>}
         </div>
       </div>
 
@@ -1268,6 +1268,9 @@ export default function SportsballDashboard() {
     });
   const { query, primeOnly, mineOnly, rank: rankMode, network } = filters;
   const searching = anyFilter(filters);
+  // Phones start with the filters tucked away behind one button, so games get the screen.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = (query.trim() ? 1 : 0) + (primeOnly ? 1 : 0) + (mineOnly ? 1 : 0) + (rankMode !== 'off' ? 1 : 0) + (network ? 1 : 0);
   const pinnedItem = (x) =>
     x.drivers ? raceHasPinnedDriver(x, favorites) : x.players ? eventHasPinnedPlayer(x, favorites) : isFavoriteGame(x, favorites);
   const passesSearch = (x) =>
@@ -1433,15 +1436,16 @@ export default function SportsballDashboard() {
 
 
   return (
-    <div style={styles.container}>
+    <div className="sb-app" style={styles.container}>
+      <style>{RESPONSIVE_CSS}</style>
       {!isHistory && <TickerBanner games={tickerOrder(allActiveGames, favorites)} />}
 
-      <header style={styles.header}>
+      <header className="sb-header" style={styles.header}>
         <div>
-          <h1 style={styles.title}>🏟️ Sportsball Dashboard</h1>
-          <p style={styles.subtitle}>Open-source live sports scoreboard & local ticker</p>
+          <h1 className="sb-title" style={styles.title}>🏟️ Sportsball<span className="sb-hide-m"> Dashboard</span></h1>
+          <p className="sb-subtitle" style={styles.subtitle}>Open-source live sports scoreboard & local ticker</p>
         </div>
-        <div style={styles.dateControls}>
+        <div className="sb-date" style={styles.dateControls}>
           <label style={styles.dateLabel}>
             📅
             <input
@@ -1459,12 +1463,12 @@ export default function SportsballDashboard() {
             </button>
           )}
         </div>
-        <button style={styles.pluginMgrBtn} onClick={() => setSettingsOpen(true)} aria-label="Open settings">
-          ⚙️ Settings
+        <button className="sb-settings" style={styles.pluginMgrBtn} onClick={() => setSettingsOpen(true)} aria-label="Open settings">
+          ⚙️<span className="sb-hide-m"> Settings</span>
         </button>
       </header>
 
-      <div style={styles.sortBar}>
+      <div className={`sb-filterbar${filtersOpen ? '' : ' sb-fcollapsed'}`} style={styles.sortBar}>
         <input
           ref={searchRef}
           type="search"
@@ -1474,6 +1478,7 @@ export default function SportsballDashboard() {
           placeholder="Search teams, networks (NBC, Prime), ranked…  ( / )"
           aria-label="Search games"
         />
+        <div className="sb-toggles">
         <button
           style={{ ...styles.sortSelect, cursor: 'pointer', backgroundColor: mineOnly ? '#b7791f' : '#1e293b' }}
           onClick={() => setFilter({ mineOnly: !mineOnly })}
@@ -1531,10 +1536,11 @@ export default function SportsballDashboard() {
         >
           {fold.collapsed.length < sectionOrder.length ? '▸ Collapse all' : '▾ Expand all'}
         </button>
+        </div>
       </div>
 
       {(chips.length > 0 || searching) && (
-        <div style={styles.chipBar} aria-label="Filter by network">
+        <div className={`sb-chipbar${filtersOpen ? '' : ' sb-fcollapsed'}`} style={styles.chipBar} aria-label="Filter by network">
           {chips.map((c) => (
             <button
               key={c.name}
@@ -1546,14 +1552,22 @@ export default function SportsballDashboard() {
             </button>
           ))}
           {searching && (
-            <span style={styles.matchCount} aria-live="polite">
+            <span className="sb-count" style={styles.matchCount} aria-live="polite">
               {matchTotal} {matchTotal === 1 ? 'match' : 'matches'}
             </span>
           )}
         </div>
       )}
 
-      <nav style={styles.skipNav} aria-label="Skip to a widget">
+      <nav className="sb-skip" style={styles.skipNav} aria-label="Skip to a widget">
+        <button
+          className="sb-only-m"
+          style={{ ...styles.skipBtn, ...(filtersOpen || filterCount > 0 ? styles.chipOn : {}) }}
+          onClick={() => setFiltersOpen((v) => !v)}
+          aria-expanded={filtersOpen}
+        >
+          🔍 Filters{filterCount > 0 ? ` · ${filterCount}` : ''}
+        </button>
         <button style={styles.skipBtn} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
           ↑ Top
         </button>
@@ -1564,11 +1578,11 @@ export default function SportsballDashboard() {
         ))}
       </nav>
 
-      <main style={styles.mainGrid}>
+      <main className="sb-main" style={styles.mainGrid}>
         {showSection('nfl') && (
           <section id="section-nfl" style={{ ...styles.section, ...orderOf('nfl') }}>
             {sectionHead('nfl', '🏈 NFL Football')}
-            <div style={gridOf('nfl')}>
+            <div className="sb-grid" style={gridOf('nfl')}>
               {onlyLive(nflGames).length > 0 ? (
                 sortList(onlyLive(nflGames)).map((g) => (
                   <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} />
@@ -1583,7 +1597,7 @@ export default function SportsballDashboard() {
         {showSection('cfb') && (
           <section id="section-cfb" style={{ ...styles.section, ...orderOf('cfb') }}>
             {sectionHead('cfb', '🎓 College Football (CFB)')}
-            <div style={gridOf('cfb')}>
+            <div className="sb-grid" style={gridOf('cfb')}>
               {onlyLive(cfbGames).length > 0 ? (
                 sortList(onlyLive(cfbGames)).map((g) => (
                   <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} />
@@ -1600,7 +1614,7 @@ export default function SportsballDashboard() {
           return showSection(id) ? (
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `${TEAM_FEEDS[id].icon} ${TEAM_FEEDS[id].label}`)}
-              <div style={gridOf(id)}>
+              <div className="sb-grid" style={gridOf(id)}>
                 {onlyLive(list).length > 0 ? (
                   sortList(onlyLive(list)).map((g) => (
                     <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} />
@@ -1619,7 +1633,7 @@ export default function SportsballDashboard() {
           showSection(id) ? (
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `🏎️ ${series.name}`)}
-              <div style={gridOf(id)}>
+              <div className="sb-grid" style={gridOf(id)}>
                 {nascarFeeds[id].races.length > 0 ? (
                   pinRacesFirst(onlyLive(nascarFeeds[id].races, raceStatus), favorites).map((r) => (
                     <NascarCard key={r.id} race={r} seriesId={id} favorites={favorites} onToggleFavorite={toggleFavorite} />
@@ -1642,7 +1656,7 @@ export default function SportsballDashboard() {
           showSection(id) ? (
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `⛳ ${tour.name}`)}
-              <div style={gridOf(id)}>
+              <div className="sb-grid" style={gridOf(id)}>
                 {golfFeeds[id].events.length > 0 ? (
                   pinEventsFirst(onlyLive(golfFeeds[id].events), favorites).map((e) => (
                     <GolfCard key={e.id} event={e} tourId={id} favorites={favorites} onToggleFavorite={toggleFavorite} />
@@ -1686,6 +1700,43 @@ export default function SportsballDashboard() {
     </div>
   );
 }
+
+// Phone layout: compact header, filters behind one button, one column of tighter cards.
+// Class names (sb-*) are hooks for these rules; the media query wins over inline styles via !important.
+const RESPONSIVE_CSS = `
+.sb-only-m { display: none; }
+.sb-toggles { display: contents; }
+@media (max-width: 640px) {
+  .sb-only-m { display: inline-flex !important; }
+  .sb-hide-m { display: none; }
+  .sb-header { padding: 8px 12px !important; gap: 8px; }
+  .sb-title { font-size: 18px !important; white-space: nowrap; }
+  .sb-subtitle { display: none !important; }
+  .sb-date input { font-size: 13px !important; padding: 6px 8px !important; width: 128px; }
+  .sb-settings { padding: 8px 10px !important; }
+  .sb-filterbar { padding: 8px 12px 0 !important; gap: 6px !important; }
+  .sb-fcollapsed { display: none !important; }
+  .sb-filterbar input[type=search] { flex: 1 0 100% !important; max-width: none !important; min-width: 0 !important; }
+  .sb-toggles { display: flex; gap: 6px; overflow-x: auto; flex: 1 0 100%; padding-bottom: 6px; scrollbar-width: none; }
+  .sb-toggles > * { flex: 0 0 auto; }
+  .sb-chipbar { padding: 6px 12px !important; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  .sb-chipbar > * { flex: 0 0 auto; }
+  .sb-chipbar .sb-count { order: -1; margin-left: 0 !important; }
+  .sb-skip { padding: 6px 12px !important; scrollbar-width: none; }
+  .sb-main { padding: 10px 12px 24px !important; gap: 14px !important; }
+  .sb-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 8px !important; }
+  .sb-card { min-width: 0; }
+  .sb-matchup > * { min-width: 0; }
+  .sb-teamname { overflow-wrap: break-word; }
+  .sb-vs { font-size: 10px !important; padding: 0 2px !important; }
+  .sb-teamcol { gap: 4px !important; }
+  .sb-score { font-size: 18px !important; margin-left: 4px !important; margin-right: 4px !important; }
+  .sb-card { padding: 10px 12px !important; gap: 6px !important; }
+  .sb-matchup { margin: 2px 0 !important; }
+  .sb-logo { width: 22px !important; height: 22px !important; }
+  .sb-teamname { font-size: 13px !important; }
+}
+`;
 
 const styles = {
   container: { backgroundColor: '#0f172a', color: '#f8fafc', minHeight: '100vh', fontFamily: 'system-ui, sans-serif' },
