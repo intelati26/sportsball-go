@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { gameProgress } from './progress.js';
 import { OFFICIAL_SOURCES, fetchNascarLive, dataPrefs } from './officialApis.js';
@@ -6,6 +6,8 @@ import SettingsPanel from './Settings.jsx';
 import { useSettings, useCollapsed } from './settings.js';
 import { RANGES, sortGames, orderSections, isToday } from './sorting.js';
 import { extractBroadcasts, isPrimetime, matchesQuery, broadcastLabel } from './broadcast.js';
+import { kickoffText, agoLabel, retryLabel, friendlyError } from './time.js';
+import { pickNextUp, matchupText } from './nextup.js';
 import { RANK_MODES, passesRankMode, rankLabel, onNetwork, networkChips, readFilters, anyFilter, FILTERS_KEY } from './filters.js';
 
 /**
@@ -36,22 +38,25 @@ export function httpError(res) {
 //  - fetchOnce rejects on failure: wait 60 s, then double each time up to 5 min (a Retry-After
 //    from the server wins if longer); the first success goes back to the normal pace.
 //  - once: a single fetch and no timer (a past date never changes).
-export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = false }) {
+export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = false, onTick }) {
   let timer = null;
   let stopped = false;
   let failures = 0;
 
   const tick = async () => {
     let next;
+    let failure = null;
     try {
       const live = await fetchOnce();
       failures = 0;
       next = live ? fastMs : idleMs;
     } catch (err) {
+      failure = err;
       failures += 1;
       next = Math.min(MAX_BACKOFF_MS, idleMs * 2 ** (failures - 1));
       if (err?.retryAfterMs) next = Math.min(MAX_BACKOFF_MS, Math.max(next, err.retryAfterMs));
     }
+    if (!stopped) onTick?.({ ok: !failure, error: failure, nextMs: once ? null : next });
     if (!stopped && !once) timer = setTimeout(tick, next);
   };
 
@@ -62,6 +67,19 @@ export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = 
   };
 }
 
+// When the feed last answered, and if it is failing: why, and when the next try is.
+function usePollStatus() {
+  const [status, setStatus] = useState({ updatedAt: null, error: null, retryAt: null });
+  const onTick = useCallback((t) => {
+    setStatus((prev) =>
+      t.ok
+        ? { updatedAt: Date.now(), error: null, retryAt: null }
+        : { updatedAt: prev.updatedAt, error: friendlyError(t.error?.message), retryAt: t.nextMs ? Date.now() + t.nextMs : null }
+    );
+  }, []);
+  return [status, onTick];
+}
+
 const OFFICIAL_RETRY_MS = 5 * 60000;
 const officialDownUntil = {};
 
@@ -69,6 +87,7 @@ export function useFootballScoreboard(league = 'nfl', pollIntervalMs = 5000, dat
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [status, onTick] = usePollStatus();
 
   useEffect(() => {
     let isMounted = true;
@@ -173,14 +192,14 @@ export function useFootballScoreboard(league = 'nfl', pollIntervalMs = 5000, dat
     };
 
     // A past date never changes: one fetch, no timer.
-    const stop = startPolling(fetchScores, { fastMs: pollIntervalMs, once: Boolean(date) });
+    const stop = startPolling(fetchScores, { fastMs: pollIntervalMs, once: Boolean(date), onTick });
     return () => {
       isMounted = false;
       stop();
     };
   }, [league, pollIntervalMs, date]);
 
-  return { games, loading, error };
+  return { games, loading, error, status };
 }
 
 // NASCAR national series via ESPN's racing scoreboard (same date rules as football).
@@ -208,6 +227,7 @@ export function useNascarSeries(seriesId = 'nascar', pollIntervalMs = 15000, dat
   const [races, setRaces] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [status, onTick] = usePollStatus();
   const slug = NASCAR_SERIES[seriesId]?.slug;
 
   useEffect(() => {
@@ -294,14 +314,14 @@ export function useNascarSeries(seriesId = 'nascar', pollIntervalMs = 15000, dat
     };
 
     // A past date never changes: one fetch, no timer.
-    const stop = startPolling(fetchRaces, { fastMs: pollIntervalMs, once: Boolean(date) });
+    const stop = startPolling(fetchRaces, { fastMs: pollIntervalMs, once: Boolean(date), onTick });
     return () => {
       isMounted = false;
       stop();
     };
   }, [slug, seriesId, pollIntervalMs, date, enabled]);
 
-  return { races, loading, error };
+  return { races, loading, error, status };
 }
 
 const driverLabel = (d) => `${d.number ? `#${d.number} ` : ''}${d.name}`;
@@ -341,7 +361,7 @@ export function NascarCard({ race, seriesId = 'nascar', favorites = [], onToggle
   const winner = race.phase === 'RESULT' ? race.drivers.find((d) => d.winner) || race.drivers[0] : null;
 
   return (
-    <div className="sb-card" style={{ ...styles.card, borderColor: pinnedDrivers.length ? '#facc15' : '#334155' }}>
+    <div className="sb-card" data-live={race.phase === 'LIVE' || race.phase === 'QUALIFYING LIVE' ? '1' : undefined} style={{ ...styles.card, borderColor: pinnedDrivers.length ? '#facc15' : '#334155' }}>
       <div style={styles.cardHeader}>
         <span style={styles.leagueTag}>{series.short}{label ? ` · ${label.toUpperCase()}` : ''}</span>
         <span style={{ ...styles.statusTag, backgroundColor: color }}>
@@ -505,6 +525,7 @@ export function useTeamScoreboard(feedId, pollIntervalMs = 10000, date = '', ena
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [status, onTick] = usePollStatus();
   const feed = TEAM_FEEDS[feedId];
 
   useEffect(() => {
@@ -546,14 +567,14 @@ export function useTeamScoreboard(feedId, pollIntervalMs = 10000, date = '', ena
     };
 
     // A past date never changes: one fetch, no timer.
-    const stop = startPolling(fetchScores, { fastMs: pollIntervalMs, once: Boolean(date) });
+    const stop = startPolling(fetchScores, { fastMs: pollIntervalMs, once: Boolean(date), onTick });
     return () => {
       isMounted = false;
       stop();
     };
   }, [feedId, pollIntervalMs, date, enabled]);
 
-  return { games, loading, error };
+  return { games, loading, error, status };
 }
 
 // ---- Golf: PGA / LPGA tournament leaderboards ----
@@ -567,6 +588,7 @@ export function useGolfTour(tourId = 'pga', pollIntervalMs = 30000, date = '', e
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [status, onTick] = usePollStatus();
   const slug = GOLF_TOURS[tourId]?.slug;
 
   useEffect(() => {
@@ -621,14 +643,14 @@ export function useGolfTour(tourId = 'pga', pollIntervalMs = 30000, date = '', e
       }
     };
 
-    const stop = startPolling(fetchEvents, { fastMs: pollIntervalMs, once: Boolean(date) });
+    const stop = startPolling(fetchEvents, { fastMs: pollIntervalMs, once: Boolean(date), onTick });
     return () => {
       isMounted = false;
       stop();
     };
   }, [slug, pollIntervalMs, date, enabled]);
 
-  return { events, loading, error };
+  return { events, loading, error, status };
 }
 
 const eventHasPinnedPlayer = (e, favorites) =>
@@ -670,7 +692,7 @@ export function GolfCard({ event, tourId = 'pga', favorites = [], onToggleFavori
   );
 
   return (
-    <div className="sb-card" style={{ ...styles.card, borderColor: pinned.length ? '#facc15' : '#334155' }}>
+    <div className="sb-card" data-live={event.status === 'LIVE' ? '1' : undefined} style={{ ...styles.card, borderColor: pinned.length ? '#facc15' : '#334155' }}>
       <div style={styles.cardHeader}>
         <span style={styles.leagueTag}>{tour.short}</span>
         <span style={{ ...styles.statusTag, backgroundColor: isLive ? '#e53e3e' : event.status === 'FINAL' ? '#2f855a' : '#4a5568' }}>
@@ -1092,7 +1114,80 @@ export function BoxScore({ game }) {
   );
 }
 
-export function FootballCard({ game, favorites = [], onToggleFavorite }) {
+// Re-renders every `ms` so countdowns and "updated 12s ago" stay current.
+function useNow(ms = 10000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+// One slim line: is the data fresh, or is a feed failing (and when is the next try)?
+function StatusBar({ entries, now, show }) {
+  if (!show) return null;
+  const failing = entries.filter((e) => e.error);
+  const lastOk = Math.max(0, ...entries.map((e) => e.updatedAt || 0));
+  const lastText = lastOk ? agoLabel(now - lastOk) : null;
+  if (failing.length === 0) {
+    return lastText ? (
+      <div className="sb-status" style={styles.statusOk} aria-live="off">
+        <span style={styles.statusDot}>●</span> Updated {lastText}
+      </div>
+    ) : null;
+  }
+  const names = failing.map((e) => e.name);
+  const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : '');
+  const nextAt = Math.min(...failing.map((e) => e.retryAt || Infinity));
+  const failLast = Math.max(0, ...failing.map((e) => e.updatedAt || 0)); // when the failing feeds last had good data
+  return (
+    <div className="sb-status" style={styles.statusWarn} role="status" aria-live="polite">
+      ⚠ Couldn't load {shown}: {failing[0].error}.
+      {Number.isFinite(nextAt) ? ` Retrying in ${retryLabel(nextAt - now)}.` : ''}
+      {failLast ? ` Showing their scores from ${agoLabel(now - failLast)}.` : ''}
+    </div>
+  );
+}
+
+// "On now / Next up": live games first, then the next kickoffs. Tap one to jump to its sport.
+function NextUpStrip({ live, upcoming, sectionOf, onJump, now, isFav }) {
+  if (live.length === 0 && upcoming.length === 0) return null;
+  const chip = (g, kind) => {
+    const net = (g.broadcasts || []).find((b) => b.national) || (g.broadcasts || [])[0];
+    return (
+      <button
+        key={`${kind}-${g.leagueSlug}-${g.id}`}
+        className="sb-nu-chip"
+        style={{ ...styles.nuChip, ...(isFav(g) ? styles.nuFav : {}), ...(kind === 'live' ? styles.nuLive : {}) }}
+        onClick={() => onJump(sectionOf.get(g))}
+        title={g.title}
+      >
+        <span>
+          {isFav(g) ? '★ ' : ''}
+          {kind === 'live' ? <span style={styles.nuLiveDot}>●</span> : null}
+          <strong>{matchupText(g)}</strong>
+        </span>
+        <span style={styles.nuMeta}>
+          {kind === 'live'
+            ? g.summary?.primaryLabel || 'Live'
+            : kickoffText(g.start, new Date(now)) || ''}
+          {net ? ` · ${net.name}` : ''}
+        </span>
+      </button>
+    );
+  };
+  return (
+    <div className="sb-nextup" style={styles.nextUp} aria-label="On now and next up">
+      {live.length > 0 && <span style={styles.nuLabel}>On now</span>}
+      {live.map((g) => chip(g, 'live'))}
+      {upcoming.length > 0 && <span style={styles.nuLabel}>Next up</span>}
+      {upcoming.map((g) => chip(g, 'up'))}
+    </div>
+  );
+}
+
+export function FootballCard({ game, favorites = [], onToggleFavorite, compact = false, now }) {
   const fb = game.details?.football || {};
   const { away, home } = gameTeams(game);
   const isLive = game.status === 'LIVE';
@@ -1113,8 +1208,45 @@ export function FootballCard({ game, favorites = [], onToggleFavorite }) {
     );
   };
 
+  // Upcoming games show the kickoff in the viewer's own time zone, with a countdown when it is close.
+  const statusLabel =
+    game.status === 'PREGAME' && game.start
+      ? kickoffText(game.start, now ? new Date(now) : new Date()) || game.summary?.primaryLabel || game.status
+      : game.summary?.primaryLabel || game.status;
+  const pillColor = isLive ? '#e53e3e' : game.status === 'FINAL' ? '#4a5568' : '#3182ce';
+
+  if (compact) {
+    const net = (game.broadcasts || []).filter((b) => b.national).map((b) => b.name).join(' · ');
+    return (
+      <div
+        className="sb-row"
+        data-live={isLive ? '1' : undefined}
+        style={{ ...styles.rowCard, borderColor: fb.inRedZone ? '#f56565' : pinned ? '#facc15' : '#334155' }}
+      >
+        <div style={styles.rowMain}>
+          <span style={{ ...styles.rowPill, backgroundColor: pillColor }}>{statusLabel}</span>
+          {star(away)}
+          <span style={styles.rowTeams}>
+            {rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}
+            {matchupText(game)}
+            {rankLabel(home) && <span style={{ ...styles.rankTag, marginLeft: 6, marginRight: 0 }}>{rankLabel(home)}</span>}
+          </span>
+          {star(home)}
+          {isPrimetime(game) && <span aria-label="Prime time" title="Prime time">🌙</span>}
+          {net && <span style={styles.rowNet}>📺 {net}</span>}
+          {game.status !== 'PREGAME' && (
+            <button style={styles.rowBox} onClick={() => setShowBox((v) => !v)} aria-expanded={showBox} title="Box score">
+              📋
+            </button>
+          )}
+        </div>
+        {showBox && <BoxScore game={game} />}
+      </div>
+    );
+  }
+
   return (
-    <div className="sb-card" style={{
+    <div className="sb-card" data-live={isLive ? '1' : undefined} style={{
       ...styles.card,
       borderColor: fb.inRedZone ? '#f56565' : pinned ? '#facc15' : '#2d3748',
       boxShadow: fb.inRedZone ? '0 0 12px rgba(245, 101, 101, 0.4)' : 'none'
@@ -1122,11 +1254,8 @@ export function FootballCard({ game, favorites = [], onToggleFavorite }) {
       <div style={styles.cardHeader}>
         <span style={styles.leagueTag}>{game.league}</span>
         {fb.inRedZone && <span style={styles.redZoneBadge}>🚨 RED ZONE</span>}
-        <span style={{
-          ...styles.statusTag,
-          backgroundColor: isLive ? '#e53e3e' : game.status === 'FINAL' ? '#4a5568' : '#3182ce'
-        }}>
-          {game.summary?.primaryLabel || game.status}
+        <span style={{ ...styles.statusTag, backgroundColor: pillColor }}>
+          {statusLabel}
         </span>
       </div>
 
@@ -1211,8 +1340,9 @@ export default function SportsballDashboard() {
   const isHistory = selectedDate !== '';
   const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
 
-  const { games: nflGames, loading: nflLoading } = useFootballScoreboard('nfl', 5000, selectedDate);
-  const { games: cfbGames, loading: cfbLoading } = useFootballScoreboard('college-football', 10000, selectedDate);
+  const { games: nflGames, loading: nflLoading, status: nflStatus } = useFootballScoreboard('nfl', 5000, selectedDate);
+  const { games: cfbGames, loading: cfbLoading, status: cfbStatus } = useFootballScoreboard('college-football', 10000, selectedDate);
+  const now = useNow(10000);
   // Fixed list of feeds, so the hook order never changes; switched-off feeds make no requests.
   const teamFeeds = Object.fromEntries(
     Object.keys(TEAM_FEEDS).map((id) => [
@@ -1237,6 +1367,20 @@ export default function SportsballDashboard() {
   );
   const emptyText = (name) =>
     isHistory ? `No ${name} games on ${selectedDate}.` : todayOnly ? `No ${name} games today. Switch to the week view for the rest.` : `No live ${name} games right now.`;
+
+  const feedStatus = {
+    nfl: nflStatus,
+    cfb: cfbStatus,
+    ...Object.fromEntries(Object.keys(TEAM_FEEDS).map((id) => [id, teamFeeds[id].status])),
+    ...Object.fromEntries(Object.keys(NASCAR_SERIES).map((id) => [id, nascarFeeds[id].status])),
+    ...Object.fromEntries(Object.keys(GOLF_TOURS).map((id) => [id, golfFeeds[id].status])),
+  };
+  // What to say in a section that has nothing to show because its feed is failing (null when it is not).
+  const feedNote = (id) => {
+    const st = feedStatus[id];
+    if (!st?.error) return null;
+    return `Couldn't load — ${st.error}. Retrying${st.retryAt ? ` in ${retryLabel(st.retryAt - now)}` : ''}.`;
+  };
 
   const allActiveGames = [
     ...(activePlugins.includes('nfl') ? nflGames : []),
@@ -1347,6 +1491,8 @@ export default function SportsballDashboard() {
     const ranged = inRange(list);
     return activeOnly ? ranged.filter((x) => statusOf(x) === 'LIVE') : ranged;
   };
+  const compact = settings.density === 'list';
+  const gridCls = compact ? 'sb-grid sb-listgrid' : 'sb-grid';
   const gridOf = (id) => ({ ...styles.cardsGrid, ...(fold.isCollapsed(id) ? { display: 'none' } : {}) });
   const sectionHead = (id, title) => {
     const open = !fold.isCollapsed(id);
@@ -1428,6 +1574,28 @@ export default function SportsballDashboard() {
       nativeWatcher.save({ config: buildWatchConfig(favorites, activePlugins) }).catch(() => {});
     }
   }, [favorites, activePlugins, nativeReady]);
+
+  // "On now / Next up" strip (follows the search filters) and the live-game jump chip.
+  const sectionOfGame = new Map();
+  const poolGames = [];
+  const addPool = (id, list) => list.forEach((g) => { sectionOfGame.set(g, id); poolGames.push(g); });
+  if (activePlugins.includes('nfl')) addPool('nfl', nflGames);
+  if (activePlugins.includes('cfb')) addPool('cfb', cfbGames);
+  Object.keys(TEAM_FEEDS).forEach((id) => activePlugins.includes(id) && addPool(id, teamFeeds[id].games));
+  const nextUp = pickNextUp(searching ? poolGames.filter(passesSearch) : poolGames, { isFav, now });
+  const liveTotal = sectionOrder.filter(showSection).reduce((n, id) => n + liveCount(id), 0);
+  const liveIdx = useRef(0);
+  const jumpToLive = () => {
+    const ids = sectionOrder.filter(showSection).filter((id) => liveCount(id) > 0);
+    if (ids.length === 0) return;
+    if (fold.collapsed.some((c) => ids.includes(c))) fold.setAll(fold.collapsed.filter((c) => !ids.includes(c)));
+    setTimeout(() => {
+      const els = [...document.querySelectorAll('[data-live="1"]')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      if (els.length === 0) return;
+      els[liveIdx.current % els.length].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      liveIdx.current += 1;
+    }, 0);
+  };
 
   const skipTo = (id) => {
     fold.expand(id);
@@ -1568,6 +1736,19 @@ export default function SportsballDashboard() {
         >
           🔍 Filters{filterCount > 0 ? ` · ${filterCount}` : ''}
         </button>
+        {!isHistory && liveTotal > 0 && (
+          <button style={{ ...styles.skipBtn, ...styles.skipLive }} onClick={jumpToLive} title="Jump to a live game (tap again for the next one)">
+            🔴 Live ({liveTotal})
+          </button>
+        )}
+        <button
+          style={styles.skipBtn}
+          onClick={() => update({ density: compact ? 'cards' : 'list' })}
+          aria-pressed={compact}
+          title={compact ? 'Show full game cards' : 'Show one line per game'}
+        >
+          {compact ? '▦ Cards' : '☰ List'}
+        </button>
         <button style={styles.skipBtn} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
           ↑ Top
         </button>
@@ -1579,16 +1760,22 @@ export default function SportsballDashboard() {
       </nav>
 
       <main className="sb-main" style={styles.mainGrid}>
+        <StatusBar
+          show={!isHistory}
+          now={now}
+          entries={sectionIds.map((id) => ({ ...(feedStatus[id] || {}), name: AVAILABLE_PLUGINS.find((pl) => pl.id === id)?.name || id }))}
+        />
+        {!isHistory && <NextUpStrip live={nextUp.live} upcoming={nextUp.upcoming} sectionOf={sectionOfGame} onJump={(id) => id && skipTo(id)} now={now} isFav={isFav} />}
         {showSection('nfl') && (
           <section id="section-nfl" style={{ ...styles.section, ...orderOf('nfl') }}>
             {sectionHead('nfl', '🏈 NFL Football')}
-            <div className="sb-grid" style={gridOf('nfl')}>
+            <div className={gridCls} style={gridOf('nfl')}>
               {onlyLive(nflGames).length > 0 ? (
                 sortList(onlyLive(nflGames)).map((g) => (
-                  <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} />
+                  <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} compact={compact} now={now} />
                 ))
               ) : (
-                <div style={styles.emptyCard}>{nflLoading ? 'Loading…' : emptyText('NFL')}</div>
+                <div style={styles.emptyCard}>{feedNote('nfl') || (nflLoading ? 'Loading…' : emptyText('NFL'))}</div>
               )}
             </div>
           </section>
@@ -1597,13 +1784,13 @@ export default function SportsballDashboard() {
         {showSection('cfb') && (
           <section id="section-cfb" style={{ ...styles.section, ...orderOf('cfb') }}>
             {sectionHead('cfb', '🎓 College Football (CFB)')}
-            <div className="sb-grid" style={gridOf('cfb')}>
+            <div className={gridCls} style={gridOf('cfb')}>
               {onlyLive(cfbGames).length > 0 ? (
                 sortList(onlyLive(cfbGames)).map((g) => (
-                  <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} />
+                  <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} compact={compact} now={now} />
                 ))
               ) : (
-                <div style={styles.emptyCard}>{cfbLoading ? 'Loading…' : emptyText('CFB')}</div>
+                <div style={styles.emptyCard}>{feedNote('cfb') || (cfbLoading ? 'Loading…' : emptyText('CFB'))}</div>
               )}
             </div>
           </section>
@@ -1614,14 +1801,14 @@ export default function SportsballDashboard() {
           return showSection(id) ? (
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `${TEAM_FEEDS[id].icon} ${TEAM_FEEDS[id].label}`)}
-              <div className="sb-grid" style={gridOf(id)}>
+              <div className={gridCls} style={gridOf(id)}>
                 {onlyLive(list).length > 0 ? (
                   sortList(onlyLive(list)).map((g) => (
-                    <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} />
+                    <FootballCard key={g.id} game={g} favorites={favorites} onToggleFavorite={toggleFavorite} compact={compact} now={now} />
                   ))
                 ) : (
                   <div style={styles.emptyCard}>
-                    {isLoading ? 'Loading…' : isHistory ? `No ${TEAM_FEEDS[id].label} games on ${selectedDate}.` : `No ${TEAM_FEEDS[id].label} games today.${todayOnly ? ' Switch to the week view for the rest.' : ''}`}
+                    {feedNote(id) || (isLoading ? 'Loading…' : isHistory ? `No ${TEAM_FEEDS[id].label} games on ${selectedDate}.` : `No ${TEAM_FEEDS[id].label} games today.${todayOnly ? ' Switch to the week view for the rest.' : ''}`)}
                   </div>
                 )}
               </div>
@@ -1633,14 +1820,16 @@ export default function SportsballDashboard() {
           showSection(id) ? (
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `🏎️ ${series.name}`)}
-              <div className="sb-grid" style={gridOf(id)}>
+              <div className={gridCls} style={gridOf(id)}>
                 {nascarFeeds[id].races.length > 0 ? (
                   pinRacesFirst(onlyLive(nascarFeeds[id].races, raceStatus), favorites).map((r) => (
                     <NascarCard key={r.id} race={r} seriesId={id} favorites={favorites} onToggleFavorite={toggleFavorite} />
                   ))
                 ) : (
                   <div style={styles.emptyCard}>
-                    {nascarFeeds[id].loading
+                    {feedNote(id)
+                      ? feedNote(id)
+                      : nascarFeeds[id].loading
                       ? 'Loading…'
                       : isHistory
                         ? `No ${series.name} race on ${selectedDate}.`
@@ -1656,14 +1845,16 @@ export default function SportsballDashboard() {
           showSection(id) ? (
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `⛳ ${tour.name}`)}
-              <div className="sb-grid" style={gridOf(id)}>
+              <div className={gridCls} style={gridOf(id)}>
                 {golfFeeds[id].events.length > 0 ? (
                   pinEventsFirst(onlyLive(golfFeeds[id].events), favorites).map((e) => (
                     <GolfCard key={e.id} event={e} tourId={id} favorites={favorites} onToggleFavorite={toggleFavorite} />
                   ))
                 ) : (
                   <div style={styles.emptyCard}>
-                    {golfFeeds[id].loading
+                    {feedNote(id)
+                      ? feedNote(id)
+                      : golfFeeds[id].loading
                       ? 'Loading…'
                       : isHistory
                         ? `No ${tour.name} event on ${selectedDate}.`
@@ -1705,6 +1896,9 @@ export default function SportsballDashboard() {
 // Class names (sb-*) are hooks for these rules; the media query wins over inline styles via !important.
 const RESPONSIVE_CSS = `
 .sb-only-m { display: none; }
+.sb-listgrid { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)) !important; gap: 6px !important; }
+.sb-nextup { scrollbar-width: thin; }
+.sb-row .sb-rowstar { padding: 0; }
 .sb-toggles { display: contents; }
 @media (max-width: 640px) {
   .sb-only-m { display: inline-flex !important; }
@@ -1725,6 +1919,10 @@ const RESPONSIVE_CSS = `
   .sb-skip { padding: 6px 12px !important; scrollbar-width: none; }
   .sb-main { padding: 10px 12px 24px !important; gap: 14px !important; }
   .sb-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 8px !important; }
+  .sb-listgrid { gap: 4px !important; }
+  .sb-nextup { scrollbar-width: none; margin-top: -6px; }
+  .sb-nu-chip { padding: 4px 8px !important; font-size: 12px !important; }
+  .sb-status { margin: 0 !important; }
   .sb-card { min-width: 0; }
   .sb-matchup > * { min-width: 0; }
   .sb-teamname { overflow-wrap: break-word; }
@@ -1809,6 +2007,23 @@ const styles = {
   logo: { width: '28px', height: '28px', objectFit: 'contain' },
   logoPlaceholder: { width: '28px', height: '28px', backgroundColor: '#334155', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' },
   situationBox: { backgroundColor: '#0f172a', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', color: '#cbd5e1', textAlign: 'center' },
+  statusOk: { color: '#64748b', fontSize: '12px', marginBottom: '-18px' },
+  statusDot: { color: '#22c55e', fontSize: '10px' },
+  statusWarn: { backgroundColor: '#422006', color: '#fcd34d', border: '1px solid #92400e', borderRadius: '8px', padding: '8px 12px', fontSize: '13px' },
+  nextUp: { display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' },
+  nuLabel: { flex: '0 0 auto', color: '#94a3b8', fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' },
+  nuChip: { flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', backgroundColor: '#1e293b', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '10px', padding: '6px 10px', cursor: 'pointer', fontSize: '13px', textAlign: 'left' },
+  nuLive: { borderColor: '#7f1d1d' },
+  nuFav: { borderColor: '#facc15' },
+  nuLiveDot: { color: '#ef4444', fontSize: '10px', marginRight: '4px' },
+  nuMeta: { color: '#94a3b8', fontSize: '11px', whiteSpace: 'nowrap' },
+  skipLive: { borderColor: '#7f1d1d', color: '#fecaca' },
+  rowCard: { backgroundColor: '#1e293b', borderRadius: '8px', padding: '6px 10px', border: '1px solid #334155', display: 'flex', flexDirection: 'column', gap: '6px' },
+  rowMain: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '14px' },
+  rowPill: { color: '#fff', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap' },
+  rowTeams: { fontWeight: '700', display: 'inline-flex', alignItems: 'center' },
+  rowNet: { color: '#94a3b8', fontSize: '12px' },
+  rowBox: { marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px', padding: 0 },
   emptyCard: { backgroundColor: '#1e293b', color: '#94a3b8', borderRadius: '12px', padding: '24px', textAlign: 'center', border: '1px dashed #334155' },
   pluginDesc: { fontSize: '12px', color: '#94a3b8', marginTop: '2px' },
 };

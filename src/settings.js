@@ -9,11 +9,13 @@ export const baseDefaults = {
   sportSort: 'default',
   gameSort: 'fav',
   range: 'week',
+  density: 'cards', // 'cards' | 'list' (one line per game)
   activeOnly: false,
   officialFirst: true, // false = ESPN only
   plugins: [],
 };
 
+export const DENSITIES = [{ id: 'cards' }, { id: 'list' }];
 const pick = (v, list, fallback) => (list.some((x) => x.id === v) ? v : fallback);
 
 // Reads and validates saved settings. `storage` is passed in so this stays testable.
@@ -45,6 +47,7 @@ export function readSettings(storage, defaultPlugins = []) {
     sportSort: pick(raw.sportSort, SPORT_SORTS, d.sportSort),
     gameSort: pick(raw.gameSort, GAME_SORTS, d.gameSort),
     range: pick(raw.range, RANGES, d.range),
+    density: pick(raw.density, DENSITIES, d.density),
     activeOnly: typeof raw.activeOnly === 'boolean' ? raw.activeOnly : d.activeOnly,
     officialFirst: typeof raw.officialFirst === 'boolean' ? raw.officialFirst : d.officialFirst,
     plugins: Array.isArray(raw.plugins) ? raw.plugins.filter((x) => typeof x === 'string') : d.plugins,

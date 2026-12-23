@@ -10,7 +10,7 @@ test('empty storage gives the defaults', () => {
 });
 
 test('saved settings are read back', () => {
-  const saved = { sportSort: 'active', gameSort: 'hot', range: 'today', activeOnly: true, officialFirst: false, plugins: ['mlb'] };
+  const saved = { sportSort: 'active', gameSort: 'hot', range: 'today', density: 'list', activeOnly: true, officialFirst: false, plugins: ['mlb'] };
   assert.deepEqual(readSettings(store({ [SETTINGS_KEY]: JSON.stringify(saved) }), DEF), saved);
 });
 
@@ -20,6 +20,7 @@ test('invalid values fall back per field; corrupt JSON gives defaults', () => {
   assert.equal(r.gameSort, 'finish');
   assert.deepEqual(r.plugins, DEF);
   assert.equal(r.activeOnly, false);
+  assert.equal(r.density, 'cards');
   assert.deepEqual(readSettings(store({ [SETTINGS_KEY]: '{oops' }), DEF), { ...baseDefaults, plugins: DEF });
 });
 
