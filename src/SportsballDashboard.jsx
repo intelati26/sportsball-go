@@ -1192,6 +1192,7 @@ export function FootballCard({ game, favorites = [], onToggleFavorite, compact =
   const { away, home } = gameTeams(game);
   const isLive = game.status === 'LIVE';
   const [showBox, setShowBox] = useState(false);
+  const [expanded, setExpanded] = useState(false); // list view: row opened into the full card
   const pinned = isFavoriteGame(game, favorites);
   const star = (t) => {
     const k = teamKey(game.leagueSlug, t?.code);
@@ -1215,7 +1216,7 @@ export function FootballCard({ game, favorites = [], onToggleFavorite, compact =
       : game.summary?.primaryLabel || game.status;
   const pillColor = isLive ? '#e53e3e' : game.status === 'FINAL' ? '#4a5568' : '#3182ce';
 
-  if (compact) {
+  if (compact && !expanded) {
     const net = (game.broadcasts || []).filter((b) => b.national).map((b) => b.name).join(' · ');
     return (
       <div
@@ -1224,6 +1225,7 @@ export function FootballCard({ game, favorites = [], onToggleFavorite, compact =
         style={{ ...styles.rowCard, borderColor: fb.inRedZone ? '#f56565' : pinned ? '#facc15' : '#334155' }}
       >
         <div style={styles.rowMain}>
+          <button style={styles.rowArrow} onClick={() => setExpanded(true)} aria-expanded={false} aria-label="Expand game" title="Expand">▸</button>
           <span style={{ ...styles.rowPill, backgroundColor: pillColor }}>{statusLabel}</span>
           {star(away)}
           <span style={styles.rowTeams}>
@@ -1252,6 +1254,7 @@ export function FootballCard({ game, favorites = [], onToggleFavorite, compact =
       boxShadow: fb.inRedZone ? '0 0 12px rgba(245, 101, 101, 0.4)' : 'none'
     }}>
       <div style={styles.cardHeader}>
+        {compact && <button style={styles.rowArrow} onClick={() => setExpanded(false)} aria-expanded="true" aria-label="Collapse game" title="Collapse">▾</button>}
         <span style={styles.leagueTag}>{game.league}</span>
         {fb.inRedZone && <span style={styles.redZoneBadge}>🚨 RED ZONE</span>}
         <span style={{ ...styles.statusTag, backgroundColor: pillColor }}>
@@ -2023,6 +2026,7 @@ const styles = {
   rowPill: { color: '#fff', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap' },
   rowTeams: { fontWeight: '700', display: 'inline-flex', alignItems: 'center' },
   rowNet: { color: '#94a3b8', fontSize: '12px' },
+  rowArrow: { background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '14px', padding: '0 2px' },
   rowBox: { marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px', padding: 0 },
   emptyCard: { backgroundColor: '#1e293b', color: '#94a3b8', borderRadius: '12px', padding: '24px', textAlign: 'center', border: '1px dashed #334155' },
   pluginDesc: { fontSize: '12px', color: '#94a3b8', marginTop: '2px' },
