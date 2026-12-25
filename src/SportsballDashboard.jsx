@@ -1471,7 +1471,8 @@ export default function SportsballDashboard() {
   // While searching, sports with no match drop out of the page and the skip bar.
   const hasMatch = (id) => !searching || (rawLists[id] || []).some(passesSearch);
   const showSection = (id) =>
-    activePlugins.includes(id) && (!activeOnly || liveCount(id) > 0) && hasMatch(id);
+    activePlugins.includes(id) && (!activeOnly || liveCount(id) > 0) && hasMatch(id) &&
+    ((sectionItems[id] || []).length > 0 || !!feedNote(id)); // no empty sections
   // Network chips come from the games on screen; the count is everything the filters leave.
   const chips = networkChips(allActiveGames);
   const matchTotal = sectionIds.reduce((n, id) => n + (rawLists[id] || []).filter(passesSearch).length, 0);
@@ -1905,7 +1906,7 @@ const RESPONSIVE_CSS = `
 @media (max-width: 640px) {
   .sb-only-m { display: inline-flex !important; }
   .sb-hide-m { display: none; }
-  .sb-header { padding: 8px 12px !important; gap: 8px; }
+  .sb-header { padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px)) !important; gap: 8px; }
   .sb-title { font-size: 18px !important; white-space: nowrap; }
   .sb-subtitle { display: none !important; }
   .sb-date input { font-size: 13px !important; padding: 6px 8px !important; width: 128px; }
@@ -1949,7 +1950,7 @@ const styles = {
   tickerStatus: { fontSize: '10px', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold' },
   tickerScore: { fontWeight: '600' },
   tickerDetail: { color: '#94a3b8', fontSize: '12px' },
-  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 32px', borderBottom: '1px solid #1e293b' },
+  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 'calc(20px + env(safe-area-inset-top, 0px))', paddingBottom: '20px', paddingLeft: 'calc(32px + env(safe-area-inset-left, 0px))', paddingRight: 'calc(32px + env(safe-area-inset-right, 0px))', borderBottom: '1px solid #1e293b' },
   title: { margin: 0, fontSize: '24px' },
   subtitle: { margin: '4px 0 0', color: '#94a3b8', fontSize: '14px' },
   toastStack: { position: 'fixed', right: '16px', bottom: '16px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 2000, maxWidth: '340px' },

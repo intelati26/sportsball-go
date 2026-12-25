@@ -8,7 +8,7 @@ const COLLAPSED_KEY = 'sportsball.collapsed';
 export const baseDefaults = {
   sportSort: 'default',
   gameSort: 'fav',
-  range: 'week',
+  range: 'today',
   density: 'cards', // 'cards' | 'list' (one line per game)
   activeOnly: false,
   officialFirst: true, // false = ESPN only
