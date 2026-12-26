@@ -1280,13 +1280,12 @@ export function FootballCard({ game, favorites = [], onToggleFavorite, compact =
         <div className="sb-teamcol" style={styles.teamCol}>
           {away?.logo ? <img src={away.logo} alt={away.code} className="sb-logo" style={styles.logo} /> : <div className="sb-logo" style={styles.logoPlaceholder}>{away?.code?.[0]}</div>}
           {star(away)}
-          <span className="sb-teamname" style={styles.teamName}>{rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}{away?.name}</span>
+          <span className="sb-teamname" style={styles.gameTeamName}>{rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}{away?.name}</span>
           <span className="sb-score" style={styles.teamScore}>{away?.score}</span>
         </div>
-        <div className="sb-vs" style={styles.vsCol}>VS</div>
         <div className="sb-teamcol" style={styles.teamCol}>
           <span className="sb-score" style={styles.teamScore}>{home?.score}</span>
-          <span className="sb-teamname" style={styles.teamName}>{rankLabel(home) && <span style={styles.rankTag}>{rankLabel(home)}</span>}{home?.name}</span>
+          <span className="sb-teamname" style={styles.gameTeamName}>{rankLabel(home) && <span style={styles.rankTag}>{rankLabel(home)}</span>}{home?.name}</span>
           {star(home)}
           {home?.logo ? <img src={home.logo} alt={home.code} className="sb-logo" style={styles.logo} /> : <div className="sb-logo" style={styles.logoPlaceholder}>{home?.code?.[0]}</div>}
         </div>
@@ -1903,6 +1902,11 @@ const RESPONSIVE_CSS = `
 .sb-nextup { scrollbar-width: thin; }
 .sb-row .sb-rowstar { padding: 0; }
 .sb-toggles { display: contents; }
+/* Names are as big as the scores, so each team gets its own line: logo, star, name, score. */
+.sb-matchup { flex-direction: column; align-items: stretch !important; gap: 6px; }
+.sb-teamcol .sb-logo { order: -2; flex-shrink: 0; }
+.sb-teamcol button { order: -1; }
+.sb-teamcol .sb-score { order: 1; }
 @media (max-width: 640px) {
   .sb-only-m { display: inline-flex !important; }
   .sb-hide-m { display: none; }
@@ -1929,13 +1933,12 @@ const RESPONSIVE_CSS = `
   .sb-card { min-width: 0; }
   .sb-matchup > * { min-width: 0; }
   .sb-teamname { overflow-wrap: break-word; }
-  .sb-vs { font-size: 10px !important; padding: 0 2px !important; }
   .sb-teamcol { gap: 4px !important; }
-  .sb-score { font-size: 18px !important; margin-left: 4px !important; margin-right: 4px !important; }
+  .sb-score { font-size: 18px !important; }
   .sb-card { padding: 10px 12px !important; gap: 6px !important; }
   .sb-matchup { margin: 2px 0 !important; }
   .sb-logo { width: 22px !important; height: 22px !important; }
-  .sb-teamname { font-size: 13px !important; }
+  .sb-teamname { font-size: 18px !important; line-height: 1.15; }
 }
 `;
 
@@ -2004,9 +2007,9 @@ const styles = {
   statusTag: { color: '#fff', fontSize: '11px', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold' },
   matchupRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '8px 0' },
   teamCol: { display: 'flex', alignItems: 'center', gap: '8px', flex: 1 },
-  vsCol: { color: '#64748b', fontWeight: 'bold', padding: '0 8px' },
   teamName: { fontWeight: 'bold', fontSize: '15px' },
-  teamScore: { fontSize: '20px', fontWeight: '800', marginLeft: 'auto', marginRight: 'auto' },
+  gameTeamName: { fontWeight: 'bold', fontSize: '20px', lineHeight: 1.15 }, // same size as teamScore
+  teamScore: { fontSize: '20px', fontWeight: '800', marginLeft: 'auto' },
   logo: { width: '28px', height: '28px', objectFit: 'contain' },
   logoPlaceholder: { width: '28px', height: '28px', backgroundColor: '#334155', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' },
   situationBox: { backgroundColor: '#0f172a', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', color: '#cbd5e1', textAlign: 'center' },
