@@ -767,7 +767,7 @@ export function TickerBanner({ games = [] }) {
           {isLive ? '🔴 LIVE' : g.status}
         </span>
         <span style={styles.tickerLeague}>{g.league}</span>
-        <span style={styles.tickerScore}>{g.summary?.scoreOrLeader}</span>
+        <span style={styles.tickerScore}>{g.status === 'PREGAME' && gameTeams(g).away ? matchupText(g) : g.summary?.scoreOrLeader}</span>
         {(g.summary?.secondaryLabel || (isLive && g.summary?.primaryLabel)) && (
           <span style={styles.tickerDetail}>({g.summary.secondaryLabel || g.summary.primaryLabel})</span>
         )}
@@ -1281,10 +1281,10 @@ export function FootballCard({ game, favorites = [], onToggleFavorite, compact =
           {away?.logo ? <img src={away.logo} alt={away.code} className="sb-logo" style={styles.logo} /> : <div className="sb-logo" style={styles.logoPlaceholder}>{away?.code?.[0]}</div>}
           {star(away)}
           <span className="sb-teamname" style={styles.gameTeamName}>{rankLabel(away) && <span style={styles.rankTag}>{rankLabel(away)}</span>}{away?.name}</span>
-          <span className="sb-score" style={styles.teamScore}>{away?.score}</span>
+          <span className="sb-score" style={styles.teamScore}>{game.status === 'PREGAME' ? '–' : away?.score}</span>
         </div>
         <div className="sb-teamcol" style={styles.teamCol}>
-          <span className="sb-score" style={styles.teamScore}>{home?.score}</span>
+          <span className="sb-score" style={styles.teamScore}>{game.status === 'PREGAME' ? '–' : home?.score}</span>
           <span className="sb-teamname" style={styles.gameTeamName}>{rankLabel(home) && <span style={styles.rankTag}>{rankLabel(home)}</span>}{home?.name}</span>
           {star(home)}
           {home?.logo ? <img src={home.logo} alt={home.code} className="sb-logo" style={styles.logo} /> : <div className="sb-logo" style={styles.logoPlaceholder}>{home?.code?.[0]}</div>}
