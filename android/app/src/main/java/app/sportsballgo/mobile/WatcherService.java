@@ -393,7 +393,7 @@ public class WatcherService extends Service {
 
     private Notification watchingNotification(String text) {
         return new NotificationCompat.Builder(this, CH_WATCH)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Sportsball Go is watching your pins")
                 .setContentText(text)
                 .setOngoing(true)
@@ -414,7 +414,7 @@ public class WatcherService extends Service {
 
     private void alert(String title, String body) {
         Notification n = new NotificationCompat.Builder(this, CH_ALERT)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
