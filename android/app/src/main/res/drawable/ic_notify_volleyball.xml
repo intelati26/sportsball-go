@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "volleyball" from Material Design Icons (pictogrammers.com), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M19.04,4.85 C17.34,3.2,15.33,2.25,13,2 V5.62 L22,10.8 C21.72,8.5,20.73,6.5,19.04,4.85 M12,22 C15.44,22,18.16,20.62,20.17,17.86 L17.06,16 L8.07,21.2 C9.32,21.73,10.64,22,12,22 M13,11.41 L21.15,16.07 C21.59,15.13,21.88,14.14,22,13.11 L13,7.93 V11.41 M3.88,17.81 C4.54,18.72,5.26,19.46,6.05,20 L15.04,14.9 L12,13.15 L3.88,17.81 M11.04,2 C10,2.09,9,2.36,8,2.8 V13.15 L11.04,11.41 V2 M2,12 C2,13.39,2.3,14.77,2.89,16.12 L6,14.28 V4 C3.33,6,2,8.65,2,12 Z" />
+</vector>

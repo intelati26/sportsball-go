@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "flag-checkered" from Material Design Icons (pictogrammers.com), Apache License 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.4,6 H20 V16 H13 L12.6,14 H7 V21 H5 V4 H14 L14.4,6 M14,14 H16 V12 H18 V10 H16 V8 H14 V10 L13,8 V6 H11 V8 H9 V6 H7 V8 H9 V10 H7 V12 H9 V10 H11 V12 H13 V10 L14,12 V14 M11,10 V8 H13 V10 H11 M14,10 H16 V12 H14 V10 Z" />
+</vector>

@@ -118,6 +118,7 @@ public class WatcherService extends Service {
         JSONArray teams = cfg.optJSONArray("teams");
         Map<String, Set<String>> codesByUrl = new HashMap<>();
         Map<String, String> leagueByUrl = new HashMap<>();
+        Map<String, String> sportByUrl = new HashMap<>();
         if (teams != null) {
             for (int i = 0; i < teams.length(); i++) {
                 JSONObject t = teams.getJSONObject(i);
@@ -126,6 +127,7 @@ public class WatcherService extends Service {
                 if (!codesByUrl.containsKey(url)) codesByUrl.put(url, new HashSet<String>());
                 codesByUrl.get(url).add(t.getString("code"));
                 leagueByUrl.put(url, t.getString("league"));
+                sportByUrl.put(url, t.getString("sport"));
             }
         }
         for (Map.Entry<String, Set<String>> entry : codesByUrl.entrySet()) {
@@ -140,7 +142,7 @@ public class WatcherService extends Service {
                     officialDownUntil.put(league, System.currentTimeMillis() + 300000L);
                 }
             }
-            live |= official != null ? official : pollTeams(entry.getKey(), league, entry.getValue());
+            live |= official != null ? official : pollTeams(entry.getKey(), sportByUrl.get(entry.getKey()), league, entry.getValue());
         }
 
         live |= pollFields(cfg.optJSONArray("racing"), "racing", cfg.optJSONArray("drivers"), "Race");
@@ -151,7 +153,7 @@ public class WatcherService extends Service {
     private final Map<String, Long> officialDownUntil = new HashMap<>();
 
     /** Alerts for one game from a fresh snapshot (source-independent). */
-    private void evaluate(String league, String id, String awayCode, String homeCode, Snap cur, String detail) {
+    private void evaluate(String sport, String league, String id, String awayCode, String homeCode, Snap cur, String detail) {
         String key = "g:" + league + ":" + id;
         Snap p = prev.get(key);
         prev.put(key, cur);
@@ -160,12 +162,12 @@ public class WatcherService extends Service {
         String line = awayCode + " " + cur.away + " - " + cur.home + " " + homeCode;
         String tag = league.toUpperCase();
         if (!"post".equals(p.state) && "post".equals(cur.state)) {
-            alert("🏁 Final · " + tag, line);
+            alert(sport, "🏁 Final · " + tag, line);
         } else if ("pre".equals(p.state) && "in".equals(cur.state)) {
-            alert("▶ " + tag + ": game started", awayCode + " at " + homeCode);
+            alert(sport, "▶ " + tag + ": game started", awayCode + " at " + homeCode);
         } else if (!"pre".equals(cur.state) && (cur.away != p.away || cur.home != p.home)) {
             String scorer = cur.away > p.away ? awayCode : cur.home > p.home ? homeCode : null;
-            alert((scorer != null ? "★ " + scorer + " scores" : "Score update") + " · " + tag,
+            alert(sport, (scorer != null ? "★ " + scorer + " scores" : "Score update") + " · " + tag,
                     line + (detail.isEmpty() ? "" : " · " + detail));
         }
     }
@@ -218,7 +220,7 @@ public class WatcherService extends Service {
                 cur.home = ht.optInt("score", 0);
                 JSONObject pd = g.optJSONObject("periodDescriptor");
                 String detail = pd != null ? "P" + pd.optInt("number") : "";
-                evaluate(league, String.valueOf(g.optLong("id")), awayCode, homeCode, cur, detail);
+                evaluate("hockey", league, String.valueOf(g.optLong("id")), awayCode, homeCode, cur, detail);
             }
             return live;
         }
@@ -246,7 +248,7 @@ public class WatcherService extends Service {
                     JSONObject ls = g.optJSONObject("linescore");
                     String detail = ls != null
                             ? (ls.optString("inningState") + " " + ls.optString("currentInningOrdinal")).trim() : "";
-                    evaluate(league, String.valueOf(g.optLong("gamePk")), awayCode, homeCode, cur, detail);
+                    evaluate("baseball", league, String.valueOf(g.optLong("gamePk")), awayCode, homeCode, cur, detail);
                 }
             }
             return live;
@@ -254,7 +256,7 @@ public class WatcherService extends Service {
         return null;
     }
 
-    private boolean pollTeams(String url, String league, Set<String> codes) throws Exception {
+    private boolean pollTeams(String url, String sport, String league, Set<String> codes) throws Exception {
         boolean live = false;
         JSONArray events = fetch(url).optJSONArray("events");
         if (events == null) return false;
@@ -286,7 +288,7 @@ public class WatcherService extends Service {
 
             String detail = evt.optJSONObject("status") != null && evt.getJSONObject("status").optJSONObject("type") != null
                     ? evt.getJSONObject("status").getJSONObject("type").optString("detail") : "";
-            evaluate(league, evt.optString("id"), awayCode, homeCode, cur, detail);
+            evaluate(sport, league, evt.optString("id"), awayCode, homeCode, cur, detail);
         }
         return live;
     }
@@ -334,9 +336,9 @@ public class WatcherService extends Service {
                 if (p == null) continue;
                 String title = evt.optString("name");
                 if (!"post".equals(p.state) && "post".equals(cur.state)) {
-                    alert("🏁 Final · " + title, list.toString());
+                    alert(sport, "🏁 Final · " + title, list.toString());
                 } else if ("pre".equals(p.state) && "in".equals(cur.state)) {
-                    alert("▶ " + noun + " underway · " + title, list.toString());
+                    alert(sport, "▶ " + noun + " underway · " + title, list.toString());
                 }
             }
         }
@@ -393,7 +395,7 @@ public class WatcherService extends Service {
 
     private Notification watchingNotification(String text) {
         return new NotificationCompat.Builder(this, CH_WATCH)
-                .setSmallIcon(R.drawable.ic_notification)
+                .setSmallIcon(R.drawable.ic_notify_watching)
                 .setContentTitle("Sportsball Go is watching your pins")
                 .setContentText(text)
                 .setOngoing(true)
@@ -412,9 +414,25 @@ public class WatcherService extends Service {
         return a == null ? 0 : a.length();
     }
 
-    private void alert(String title, String body) {
+    /** Status bar icon for a sport, using the sport names from the ESPN feed paths. */
+    private static int iconFor(String sport) {
+        switch (sport) {
+            case "football": return R.drawable.ic_notify_football;
+            case "basketball": return R.drawable.ic_notify_basketball;
+            case "baseball": return R.drawable.ic_notify_baseball;
+            case "hockey": return R.drawable.ic_notify_hockey;
+            case "soccer": return R.drawable.ic_notify_soccer;
+            case "volleyball": return R.drawable.ic_notify_volleyball;
+            case "lacrosse": return R.drawable.ic_notify_lacrosse;
+            case "racing": return R.drawable.ic_notify_racing;
+            case "golf": return R.drawable.ic_notify_golf;
+            default: return R.drawable.ic_notify_watching;
+        }
+    }
+
+    private void alert(String sport, String title, String body) {
         Notification n = new NotificationCompat.Builder(this, CH_ALERT)
-                .setSmallIcon(R.drawable.ic_notification)
+                .setSmallIcon(iconFor(sport))
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
