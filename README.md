@@ -29,4 +29,5 @@ CI (`.github/workflows/build-android.yml`) builds a debug APK on every push. For
 - `build-android.yml` – Android APK
 
 App IDs: `app.sportsballgo.desktop`, `app.sportsballgo.mobile` (change before publishing).
-Icons: regenerate desktop icons with `npx tauri icon path/to/1024.png`.
+Icons: edit `public/icon.svg` (desktop, web) and `assets/icon-android-*.svg` (Android adaptive layers), then run
+`npx tauri icon assets/icon.json -o icon-out`. Copy the top-level files to `src-tauri/icons/` and `icon-out/android/*` to `android/app/src/main/res/`.
