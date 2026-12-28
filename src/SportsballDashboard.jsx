@@ -1867,6 +1867,11 @@ export default function SportsballDashboard() {
             </section>
           ) : null
         )}
+        {!sectionIds.some(showSection) && !((activePlugins.includes('nfl') && nflLoading) || (activePlugins.includes('cfb') && cfbLoading) || Object.keys(TEAM_FEEDS).some((id) => activePlugins.includes(id) && teamFeeds[id].loading) || Object.keys(NASCAR_SERIES).some((id) => activePlugins.includes(id) && nascarFeeds[id].loading) || Object.keys(GOLF_TOURS).some((id) => activePlugins.includes(id) && golfFeeds[id].loading)) && (
+          <div style={{ ...styles.emptyCard, gridColumn: '1 / -1' }}>
+            {searching ? 'No games match your search.' : isHistory ? `No games on ${selectedDate}.` : activeOnly ? 'Nothing is live right now.' : todayOnly ? 'No games today. Switch to the week view for the rest.' : 'No games to show.'}
+          </div>
+        )}
       </main>
 
       <div style={styles.toastStack} aria-live="polite">
