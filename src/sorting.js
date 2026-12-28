@@ -99,5 +99,8 @@ export function isToday(item, now = new Date()) {
   if (!item.start) return true;
   const d = new Date(item.start);
   if (Number.isNaN(d.getTime())) return true;
-  return d.toDateString() === now.toDateString();
+  // Events over several days (race weekends, tournaments) count on every day from start to end.
+  const end = new Date(item.end || item.start);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  return day(d) <= day(now) && day(now) <= day(Number.isNaN(end.getTime()) ? d : end);
 }

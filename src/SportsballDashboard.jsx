@@ -38,7 +38,7 @@ export function httpError(res) {
 //  - fetchOnce rejects on failure: wait 60 s, then double each time up to 5 min (a Retry-After
 //    from the server wins if longer); the first success goes back to the normal pace.
 //  - once: a single fetch and no timer (a past date never changes).
-export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = false, onTick }) {
+export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = false, onTick, timeoutMs = 20000 }) {
   let timer = null;
   let stopped = false;
   let failures = 0;
@@ -47,7 +47,12 @@ export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = 
     let next;
     let failure = null;
     try {
-      const live = await fetchOnce();
+      // A request that never answers counts as a failure; without this the feed would stop updating for good.
+      let guard;
+      const live = await Promise.race([
+        fetchOnce(),
+        new Promise((_, reject) => { guard = setTimeout(() => reject(new Error('Failed to fetch (timed out)')), timeoutMs); }),
+      ]).finally(() => clearTimeout(guard));
       failures = 0;
       next = live ? fastMs : idleMs;
     } catch (err) {
@@ -56,8 +61,9 @@ export function startPolling(fetchOnce, { fastMs, idleMs = IDLE_POLL_MS, once = 
       next = Math.min(MAX_BACKOFF_MS, idleMs * 2 ** (failures - 1));
       if (err?.retryAfterMs) next = Math.min(MAX_BACKOFF_MS, Math.max(next, err.retryAfterMs));
     }
-    if (!stopped) onTick?.({ ok: !failure, error: failure, nextMs: once ? null : next });
-    if (!stopped && !once) timer = setTimeout(tick, next);
+    const done = once && !failure; // a past date needs one good answer, so a failed try is repeated
+    if (!stopped) onTick?.({ ok: !failure, error: failure, nextMs: done ? null : next });
+    if (!stopped && !done) timer = setTimeout(tick, next);
   };
 
   tick();
@@ -93,6 +99,7 @@ export function useFootballScoreboard(league = 'nfl', pollIntervalMs = 5000, dat
     let isMounted = true;
     setLoading(true);
     setError(null);
+    setGames([]); // never show one date's games under another
     const fetchScores = async () => {
       try {
         const domainParts = ['site', 'api', 'espn', 'com'];
@@ -288,6 +295,8 @@ export function useNascarSeries(seriesId = 'nascar', pollIntervalMs = 15000, dat
           const poleDriver = toDrivers(qual)[0];
           return {
             id: evt.id,
+            start: comps[0]?.date || evt.date,
+            end: race?.date || evt.endDate || evt.date,
             title: evt.name || evt.shortName || 'NASCAR race',
             track: evt.circuit?.fullName || evt.venues?.[0]?.fullName || '',
             phase,
@@ -620,6 +629,8 @@ export function useGolfTour(tourId = 'pga', pollIntervalMs = 30000, date = '', e
             .sort((a, b) => a.position - b.position);
           return {
             id: evt.id,
+            start: evt.date,
+            end: evt.endDate || evt.date,
             title: evt.name || evt.shortName || 'Tournament',
             course: comp.venue?.fullName || evt.courses?.[0]?.name || '',
             status: statusType.state === 'in' ? 'LIVE' : statusType.state === 'post' ? 'FINAL' : 'UPCOMING',
@@ -1432,7 +1443,7 @@ export default function SportsballDashboard() {
     passesRankMode(x, rankMode === 'off' ? 'off' : x.drivers || x.players ? 'both' : rankMode) &&
     onNetwork(x, network);
   const inRange = (list) => {
-    const ranged = todayOnly ? list.filter((g) => isToday(g)) : list;
+    const ranged = todayOnly ? list.filter((g) => isToday(g) || /LIVE/.test(g.phase || '')) : list;
     return searching ? ranged.filter(passesSearch) : ranged;
   };
   const isFav = (g) => isFavoriteGame(g, favorites);
@@ -1446,13 +1457,13 @@ export default function SportsballDashboard() {
     ...Object.fromEntries(
       Object.keys(NASCAR_SERIES).map((id) => [
         id,
-        nascarFeeds[id].races.map((r) => ({ status: raceStatus(r), pinned: raceHasPinnedDriver(r, favorites) })),
+        inRange(nascarFeeds[id].races).map((r) => ({ status: raceStatus(r), pinned: raceHasPinnedDriver(r, favorites) })),
       ])
     ),
     ...Object.fromEntries(
       Object.keys(GOLF_TOURS).map((id) => [
         id,
-        golfFeeds[id].events.map((e) => ({
+        inRange(golfFeeds[id].events).map((e) => ({
           status: e.status === 'UPCOMING' ? 'PREGAME' : e.status,
           pinned: eventHasPinnedPlayer(e, favorites),
         })),
@@ -1461,6 +1472,7 @@ export default function SportsballDashboard() {
   };
   const sectionIds = AVAILABLE_PLUGINS.map((pl) => pl.id).filter((id) => activePlugins.includes(id));
   const sectionOrder = orderSections(sectionIds.map((id) => ({ id, items: sectionItems[id] || [] })), isHistory ? 'default' : sportSort);
+  const anyLoading = sectionIds.some((id) => (id === 'nfl' ? nflLoading : id === 'cfb' ? cfbLoading : (teamFeeds[id] || nascarFeeds[id] || golfFeeds[id])?.loading));
   const orderOf = (id) => ({ order: sectionOrder.indexOf(id) });
 
   // Collapse a sport, or show only what is live right now.
@@ -1832,7 +1844,7 @@ export default function SportsballDashboard() {
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `🏎️ ${series.name}`)}
               <div className={gridCls} style={gridOf(id)}>
-                {nascarFeeds[id].races.length > 0 ? (
+                {sectionItems[id].length > 0 ? (
                   pinRacesFirst(onlyLive(nascarFeeds[id].races, raceStatus), favorites).map((r) => (
                     <NascarCard key={r.id} race={r} seriesId={id} favorites={favorites} onToggleFavorite={toggleFavorite} />
                   ))
@@ -1857,7 +1869,7 @@ export default function SportsballDashboard() {
             <section key={id} id={`section-${id}`} style={{ ...styles.section, ...orderOf(id) }}>
               {sectionHead(id, `⛳ ${tour.name}`)}
               <div className={gridCls} style={gridOf(id)}>
-                {golfFeeds[id].events.length > 0 ? (
+                {sectionItems[id].length > 0 ? (
                   pinEventsFirst(onlyLive(golfFeeds[id].events), favorites).map((e) => (
                     <GolfCard key={e.id} event={e} tourId={id} favorites={favorites} onToggleFavorite={toggleFavorite} />
                   ))
@@ -1876,9 +1888,9 @@ export default function SportsballDashboard() {
             </section>
           ) : null
         )}
-        {!sectionIds.some(showSection) && !((activePlugins.includes('nfl') && nflLoading) || (activePlugins.includes('cfb') && cfbLoading) || Object.keys(TEAM_FEEDS).some((id) => activePlugins.includes(id) && teamFeeds[id].loading) || Object.keys(NASCAR_SERIES).some((id) => activePlugins.includes(id) && nascarFeeds[id].loading) || Object.keys(GOLF_TOURS).some((id) => activePlugins.includes(id) && golfFeeds[id].loading)) && (
+        {!sectionIds.some(showSection) && (
           <div style={{ ...styles.emptyCard, gridColumn: '1 / -1' }}>
-            {searching ? 'No games match your search.' : isHistory ? `No games on ${selectedDate}.` : activeOnly ? 'Nothing is live right now.' : todayOnly ? 'No games today. Switch to the week view for the rest.' : 'No games to show.'}
+            {anyLoading ? 'Loading…' : searching ? 'No games match your search.' : isHistory ? `No games on ${selectedDate}.` : activeOnly ? 'Nothing is live right now.' : todayOnly ? 'No games today. Switch to the week view for the rest.' : 'No games to show.'}
           </div>
         )}
       </main>
@@ -1925,6 +1937,8 @@ const RESPONSIVE_CSS = `
   .sb-only-m { display: inline-flex !important; }
   .sb-hide-m { display: none; }
   .sb-header { padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px)) !important; gap: 8px; }
+  .sb-header { flex-wrap: wrap; }
+  .sb-date { order: 3; flex: 1 0 100%; margin: 0 !important; }
   .sb-title { font-size: 18px !important; white-space: nowrap; }
   .sb-subtitle { display: none !important; }
   .sb-date input { font-size: 13px !important; padding: 6px 8px !important; width: 128px; }

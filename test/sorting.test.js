@@ -68,3 +68,11 @@ test('isToday: local date match, live always, unknown start never hidden', () =>
   assert.equal(isToday({ status: 'PREGAME' }, now), true);
   assert.equal(isToday({ status: 'PREGAME', start: 'garbage' }, now), true);
 });
+
+test('isToday: an event over several days counts from its first day to its last', () => {
+  const now = new Date(2026, 11, 11, 12);
+  const at = (d) => new Date(2026, 11, d, 0).toISOString();
+  assert.equal(isToday({ status: 'UPCOMING', start: at(10), end: at(13) }, now), true);
+  assert.equal(isToday({ status: 'FINAL', start: at(7), end: at(10) }, now), false);
+  assert.equal(isToday({ status: 'UPCOMING', start: at(12), end: at(13) }, now), false);
+});
