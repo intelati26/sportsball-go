@@ -1339,6 +1339,13 @@ export default function SportsballDashboard() {
   const { favorites, toggleFavorite, nativeReady, watcherOn, toggleWatcher } = useFavorites();
   const [selectedDate, setSelectedDate] = useState(''); // '' = today / live
   const isHistory = selectedDate !== '';
+  // One day back or forward from the date shown; stepping forward onto today returns to the live view.
+  const stepDay = (n) => {
+    const d = new Date((selectedDate || todayStr) + 'T12:00:00');
+    d.setDate(d.getDate() + n);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setSelectedDate(iso >= todayStr ? '' : iso);
+  };
   const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
 
   const { games: nflGames, loading: nflLoading, status: nflStatus } = useFootballScoreboard('nfl', 5000, selectedDate);
@@ -1616,6 +1623,7 @@ export default function SportsballDashboard() {
           <p className="sb-subtitle" style={styles.subtitle}>Open-source live sports scoreboard & local ticker</p>
         </div>
         <div className="sb-date" style={styles.dateControls}>
+          <button style={styles.dayBtn} onClick={() => stepDay(-1)} aria-label="Previous day" title="Previous day">‹</button>
           <label style={styles.dateLabel}>
             📅
             <input
@@ -1627,6 +1635,7 @@ export default function SportsballDashboard() {
               aria-label="Show games on this date"
             />
           </label>
+          <button style={{ ...styles.dayBtn, opacity: isHistory ? 1 : 0.35 }} onClick={() => stepDay(1)} disabled={!isHistory} aria-label="Next day" title="Next day">›</button>
           {isHistory && (
             <button style={styles.todayBtn} onClick={() => setSelectedDate('')}>
               Today
@@ -1966,6 +1975,7 @@ const styles = {
   dateControls: { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', marginRight: '16px' },
   dateLabel: { display: 'flex', alignItems: 'center', gap: '6px' },
   dateInput: { backgroundColor: '#1e293b', color: '#f8fafc', border: '1px solid #334155', borderRadius: '8px', padding: '8px 10px', colorScheme: 'dark' },
+  dayBtn: { backgroundColor: '#1e293b', color: '#e2e8f0', border: '1px solid #334155', width: '34px', height: '34px', borderRadius: '8px', cursor: 'pointer', fontSize: '18px', lineHeight: 1 },
   todayBtn: { backgroundColor: '#2563eb', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: '600' },
   driverList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' },
   driverRow: { display: 'flex', gap: '10px' },
